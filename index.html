@@ -59,6 +59,8 @@
   .field select.unitsel{flex:none;width:auto;min-width:74px;border-radius:0 8px 8px 0;border-left:none;background:var(--line);font-size:.85rem;padding:0 6px}
   .solved input{border-color:var(--good);color:var(--good);font-weight:700;background:#16392e}
   .solved label::after{content:"  ← answer";color:var(--good);font-weight:600}
+  @keyframes flash{from{box-shadow:0 0 0 3px var(--blue)}to{box-shadow:0 0 0 0 transparent}}
+  input.flash{animation:flash 1.2s ease-out}
   .solvefor{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
   .solvefor button{
     background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:8px;
@@ -274,6 +276,7 @@
 </main>
 
 <footer>
+  Tabs are linked: a value or answer on one tab (TAS, course, wind, groundspeed, heading, altimeter, elevation, time) fills the same box on the other tabs and flashes blue.<br>
   For training and flight-planning practice. Always cross-check against your POH/AFM, official weather and current charts. Calculations use the ISA standard atmosphere and ignore compressibility (as a manual E6B does).
 </footer>
 
@@ -366,6 +369,7 @@ function calcWind() {
   const mh = r.th + (ew === "W" ? v : -v);
   const ch = mh + dev;
   const side = r.wca > 0.05 ? "R" : r.wca < -0.05 ? "L" : "";
+  OUT.wind = { gs: r.gs, th: r.th };
   results("w_out", [
     ["Wind correction", `${f(Math.abs(r.wca), 0)}° ${side}`],
     ["True heading", hdg(r.th), "°T"],
@@ -395,6 +399,7 @@ function calcFindWind() {
   const wn = gn - an, we = ge - ae;
   const ws = Math.hypot(wn, we);
   const wfrom = deg(Math.atan2(we, wn)) + 180;
+  OUT.findwind = ws < 0.5 ? null : { wd: wfrom, ws };
   results("f_out", [
     ["Wind from", ws < 0.5 ? "Calm" : hdg(wfrom), ws < 0.5 ? "" : "°T", "blue"],
     ["Wind speed", f(ws, 0), "kt"],
@@ -446,6 +451,7 @@ Rule of thumb: 30° ≈ ½ the wind, 45° ≈ ¾, 60°+ ≈ all of it.`;
 }
 
 /* ---------- solve-for groups ---------- */
+const OUT = {};
 const solveState = { tsd: "time", fuel: "fuel", climb: "gs" };
 document.querySelectorAll(".solvefor").forEach(grp => {
   grp.addEventListener("click", e => {
@@ -453,7 +459,7 @@ document.querySelectorAll(".solvefor").forEach(grp => {
     const g = grp.dataset.group;
     solveState[g] = b.dataset.solve;
     grp.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
-    applySolveVisibility(g); calcAll();
+    applySolveVisibility(g); onUserInput(grp);
   });
 });
 function applySolveVisibility(g) {
@@ -475,6 +481,7 @@ function calcTSD() {
   if (mode === "time") fill("t_time", hmm(T));
   if (mode === "speed") fill("t_speed", +S.toFixed(2));
   if (mode === "dist") fill("t_dist", +D.toFixed(2));
+  OUT.tsd = { time: T };
   results("t_out", [
     ["Time", fmtTime(T), T >= 60 ? "h:mm:ss" : "m:ss", mode === "time" ? "good" : ""],
     ["Groundspeed", f(S, 0), "kt", mode === "speed" ? "good" : ""],
@@ -525,6 +532,7 @@ function calcTAS() {
   if (![cas, alt, baro, oat].every(Number.isFinite)) return err("s_out", "Fill in all values.");
   const pa = pressureAlt(alt, baro), sig = sigmaFrom(pa, oat), tas = cas / Math.sqrt(sig), da = densityAltFromSigma(sig);
   const isa = isaTempC(pa);
+  OUT.tas = { tas };
   results("s_out", [
     ["True airspeed", f(tas, 0), "kt", "good"],
     ["TAS gain", "+" + f(tas - cas, 0), "kt"],
@@ -677,7 +685,52 @@ function buildConv() {
 
 /* ---------- wiring ---------- */
 const CALCS = { wind: calcWind, findwind: calcFindWind, xwind: calcXwind, tsd: calcTSD, fuel: calcFuel, tas: calcTAS, da: calcDA, climb: calcClimb, cloud: calcCloud };
-function calcAll() { Object.values(CALCS).forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
+function calcAll() { for (const k in OUT) delete OUT[k]; Object.values(CALCS).forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
+
+
+/* ---------- linking between tabs ---------- */
+// Boxes in the same group hold the same value on every tab.
+const LINKS = {
+  tas: ["w_tas", "f_tas", "c_tas"],
+  tc: ["w_tc", "f_tc", "c_tc"],
+  wd: ["w_wd", "c_wd"],
+  ws: ["w_ws", "c_ws"],
+  gs: ["t_speed", "c_gs", "f_gs"],
+  th: ["f_th"],
+  baro: ["s_baro", "d_baro"],
+  elev: ["d_elev", "b_elev"],
+  time: ["t_time", "u_time"],
+};
+const KEY_OF = {}; Object.entries(LINKS).forEach(([k, ids]) => ids.forEach(id => KEY_OF[id] = k));
+// Answers that feed other tabs, in the order they flow.
+const PUBLISH = [
+  ["tas", () => OUT.tas && { tas: Math.round(OUT.tas.tas) }],
+  ["findwind", () => OUT.findwind && { wd: hdg(OUT.findwind.wd), ws: Math.round(OUT.findwind.ws) }],
+  ["wind", () => OUT.wind && { gs: +OUT.wind.gs.toFixed(1), th: hdg(OUT.wind.th) }],
+  ["tsd", () => OUT.tsd && Number.isFinite(OUT.tsd.time) && { time: hmm(OUT.tsd.time) }],
+];
+const secOf = id => (typeof id === "string" ? $(id) : id).closest("section.tool").id;
+function setLinked(key, val, origin, src, dirty) {
+  (LINKS[key] || []).forEach(id => {
+    const el = $(id);
+    if (id === src || el.readOnly || secOf(id) === origin) return;
+    if (String(el.value) === String(val)) return;
+    el.value = val; dirty.add(secOf(id));
+    el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  });
+}
+function onUserInput(el) {
+  const origin = secOf(el), dirty = new Set([origin]);
+  if (KEY_OF[el.id]) setLinked(KEY_OF[el.id], el.value, origin, el.id, dirty);
+  calcAll();
+  for (const [sec, get] of PUBLISH) {
+    if (!dirty.has(sec)) continue;
+    if (sec === "findwind" && origin !== "findwind") continue; // only when you work out winds yourself
+    const vals = get(); if (!vals) continue;
+    Object.entries(vals).forEach(([k, v]) => { if (k !== KEY_OF[el.id]) setLinked(k, v, origin, el.id, dirty); }); // what you typed wins
+    calcAll();
+  }
+}
 
 const STORE = "e6b-inputs-v2";
 function saveInputs() {
@@ -704,8 +757,8 @@ function showTab(name) {
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
 }
 $("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { showTab(b.dataset.tool); b.scrollIntoView({ inline: "nearest", block: "nearest" }); } });
-document.querySelector("main").addEventListener("input", e => { if (!e.target.closest("#conv")) { calcAll(); saveInputs(); } });
-document.querySelector("main").addEventListener("change", e => { if (!e.target.closest("#conv")) { calcAll(); saveInputs(); } });
+document.querySelector("main").addEventListener("input", e => { if (!e.target.closest("#conv")) { onUserInput(e.target); saveInputs(); } });
+document.querySelector("main").addEventListener("change", e => { if (!e.target.closest("#conv")) { onUserInput(e.target); saveInputs(); } });
 
 loadInputs();
 applySolveVisibility("tsd"); applySolveVisibility("fuel"); applySolveVisibility("climb");

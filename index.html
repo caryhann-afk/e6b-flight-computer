@@ -187,19 +187,25 @@
 <!-- FUEL -->
 <section class="tool" id="fuel">
   <h2>Fuel</h2>
-  <p class="lead">Solve for fuel required, endurance, or burn rate. Weight uses 6.0 lb/gal for avgas, 6.7 lb/gal for Jet A.</p>
+  <p class="lead">Solve for fuel required, endurance, or burn rate. Pick "Distance &amp; groundspeed" when a question gives a trip distance instead of a time. Weight uses 6.0 lb/gal for avgas, 6.7 lb/gal for Jet A.</p>
   <div class="card">
     <div class="solvefor" data-group="fuel">
       <button data-solve="fuel" aria-pressed="true">Solve fuel</button>
       <button data-solve="time" aria-pressed="false">Solve endurance</button>
       <button data-solve="rate" aria-pressed="false">Solve burn rate</button>
     </div>
+    <div class="solvefor" data-group="fueltime">
+      <button data-solve="time" aria-pressed="true">Enter time</button>
+      <button data-solve="dist" aria-pressed="false">Distance &amp; groundspeed</button>
+    </div>
     <div class="grid">
+      <div data-ft="dist" data-fx="dist"><label for="u_dist">Distance</label><div class="field"><input id="u_dist" type="number" inputmode="decimal" value="620"><span class="unit">NM</span></div></div>
+      <div data-ft="dist"><label for="u_gs">Groundspeed</label><div class="field"><input id="u_gs" type="number" inputmode="decimal" value="167"><span class="unit">kt</span></div></div>
       <div data-in="rate"><label for="u_rate">Burn rate</label><div class="field"><input id="u_rate" type="number" inputmode="decimal" value="8.5"><span class="unit">gal/hr</span></div></div>
       <div data-in="time"><label for="u_time">Time</label><div class="field"><input id="u_time" type="text" inputmode="decimal" value="2:30"><span class="unit">h:mm</span></div></div>
       <div data-in="fuel"><label for="u_fuel">Fuel</label><div class="field"><input id="u_fuel" type="number" inputmode="decimal" value="40"><span class="unit">gal</span></div></div>
       <div><label for="u_type">Fuel type</label><select id="u_type"><option value="6">Avgas (100LL) 6.0 lb/gal</option><option value="6.7">Jet A 6.7 lb/gal</option></select></div>
-      <div><label for="u_res">Reserve to add (optional)</label><div class="field"><input id="u_res" type="number" inputmode="decimal" value="30"><span class="unit">min</span></div></div>
+      <div><label for="u_res">Reserve to add (optional)</label><div class="field"><input id="u_res" type="number" inputmode="decimal" placeholder="0"><span class="unit">min</span></div></div>
     </div>
   </div>
   <div class="card"><div class="results" id="u_out"></div><details class="work"><summary>Show the math</summary><pre id="u_work"></pre></details></div>
@@ -452,7 +458,7 @@ Rule of thumb: 30° ≈ ½ the wind, 45° ≈ ¾, 60°+ ≈ all of it.`;
 
 /* ---------- solve-for groups ---------- */
 const OUT = {};
-const solveState = { tsd: "time", fuel: "fuel", climb: "gs" };
+const solveState = { tsd: "time", fuel: "fuel", fueltime: "time", climb: "gs" };
 document.querySelectorAll(".solvefor").forEach(grp => {
   grp.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
@@ -464,7 +470,18 @@ document.querySelectorAll(".solvefor").forEach(grp => {
 });
 function applySolveVisibility(g) {
   if (g === "climb") { $("climb").querySelectorAll("[data-mode]").forEach(el => el.style.display = el.dataset.mode === solveState.climb ? "" : "none"); return; }
-  const sec = g === "tsd" ? $("tsd") : $("fuel");
+  if (g === "fuel" || g === "fueltime") {
+    const useDist = solveState.fueltime === "dist", mode = solveState.fuel;
+    $("fuel").querySelectorAll("[data-ft]").forEach(el => el.style.display = useDist ? "" : "none");
+    const solvedBox = { rate: mode === "rate", fuel: mode === "fuel", time: mode === "time" || useDist, dist: useDist && mode === "time" };
+    $("fuel").querySelectorAll("[data-in],[data-fx]").forEach(el => {
+      const solved = solvedBox[el.dataset.in || el.dataset.fx];
+      el.classList.toggle("solved", solved);
+      el.querySelector("input").readOnly = solved;
+    });
+    return;
+  }
+  const sec = $("tsd");
   sec.querySelectorAll("[data-in]").forEach(el => {
     const solved = el.dataset.in === solveState[g];
     el.classList.toggle("solved", solved);
@@ -497,7 +514,13 @@ ${mode === "time" ? `${d} NM ÷ ${sp} kt × 60 = ${f(T, 1)} min` : mode === "spe
 }
 
 function calcFuel() {
-  const r = num("u_rate"), t = parseTime($("u_time").value), fu = num("u_fuel"), lb = parseFloat($("u_type").value), res = num("u_res") || 0, mode = solveState.fuel;
+  const r = num("u_rate"), fu = num("u_fuel"), lb = parseFloat($("u_type").value), res = num("u_res") || 0, mode = solveState.fuel;
+  const useDist = solveState.fueltime === "dist", dist = num("u_dist"), gsU = num("u_gs");
+  let t = parseTime($("u_time").value);
+  if (useDist && mode !== "time") {
+    if (!(gsU > 0) || !Number.isFinite(dist)) return err("u_out", "Enter distance and groundspeed.");
+    t = dist / gsU * 60; fill("u_time", hmm(t));
+  }
   let R = r, T = t, F = fu;
   if (mode === "fuel") { if (!Number.isFinite(r) || !Number.isFinite(t)) return err("u_out", "Enter burn rate and time."); F = r * t / 60; }
   if (mode === "time") { if (!(r > 0) || !Number.isFinite(fu)) return err("u_out", "Enter burn rate and fuel."); T = fu / r * 60; }
@@ -515,9 +538,13 @@ function calcFuel() {
     const rf = R * res / 60;
     items.push([`Reserve (${res} min)`, f(rf, 1), "gal"], ["Total with reserve", f(F + rf, 1), "gal", "good"], ["Total weight", f((F + rf) * lb, 0), "lb"]);
   }
+  if (useDist && mode === "time" && gsU > 0) { const rng = gsU * T / 60; fill("u_dist", +rng.toFixed(1)); items.push(["Range at " + f(gsU, 0) + " kt", f(rng, 0), "NM", "good"]); }
   if (mode === "time" && res > 0) items.push([`Endurance less ${res} min reserve`, fmtTime(T - res), "", T - res > 0 ? "" : "warn"]);
   results("u_out", items);
-  $("u_work").textContent =
+  $("u_work").textContent = (useDist && mode !== "time" ? `1) Time = Distance ÷ GS = ${dist} ÷ ${gsU} = ${f(t / 60, 3)} hr (${hmm(t)})
+2) ${mode === "fuel" ? `Fuel = ${r} gph × ${f(t / 60, 3)} hr = ${f(F, 1)} gal` : `Rate = ${fu} gal ÷ ${f(t / 60, 3)} hr = ${f(R, 1)} gph`}
+
+` : "") +
 `Fuel (gal)      = Rate × Time(min) ÷ 60
 Endurance (min) = Fuel ÷ Rate × 60
 Rate (gph)      = Fuel ÷ (Time ÷ 60)
@@ -695,7 +722,8 @@ const LINKS = {
   tc: ["w_tc", "f_tc", "c_tc"],
   wd: ["w_wd", "c_wd"],
   ws: ["w_ws", "c_ws"],
-  gs: ["t_speed", "c_gs", "f_gs"],
+  gs: ["t_speed", "c_gs", "f_gs", "u_gs"],
+  dist: ["t_dist", "u_dist"],
   th: ["f_th"],
   baro: ["s_baro", "d_baro"],
   elev: ["d_elev", "b_elev"],

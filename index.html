@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>E6B Flight Computer</title>
+<meta name="description" content="Electronic E6B flight computer: wind triangle, crosswind, time-speed-distance, fuel, true airspeed, density altitude and conversions.">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="E6B">
+<style>
+  :root{
+    --bg:#0d1b2a; --panel:#13263a; --panel2:#1a3149; --line:#2a4562;
+    --text:#e8eef5; --muted:#93a8bf; --accent:#f2b134; --good:#4cc38a; --warn:#ef6b5b; --blue:#5aa9e6;
+    --radius:12px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text)}
+  body{padding-bottom:env(safe-area-inset-bottom)}
+  header{
+    position:sticky;top:0;z-index:5;background:var(--bg);
+    padding:calc(10px + env(safe-area-inset-top)) 16px 0;border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .brand svg{width:30px;height:30px;flex:none}
+  .brand h1{font-size:1.15rem;margin:0;letter-spacing:.02em}
+  .brand span{color:var(--muted);font-size:.8rem;margin-left:auto}
+  nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px;scrollbar-width:none}
+  nav::-webkit-scrollbar{display:none}
+  nav button{
+    flex:none;background:var(--panel);color:var(--muted);border:1px solid var(--line);
+    padding:8px 12px;border-radius:999px;font:inherit;font-size:.88rem;cursor:pointer;white-space:nowrap
+  }
+  nav button[aria-selected="true"]{background:var(--accent);color:#1b1300;border-color:var(--accent);font-weight:600}
+  main{max-width:760px;margin:0 auto;padding:16px}
+  section.tool{display:none}
+  section.tool.active{display:block}
+  h2{font-size:1.1rem;margin:4px 0 4px}
+  p.lead{color:var(--muted);margin:0 0 14px;font-size:.9rem;line-height:1.4}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:4px}
+  .field{display:flex;align-items:stretch}
+  input,select{
+    width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);
+    border-radius:8px;padding:10px;font:inherit;font-size:1rem;min-width:0
+  }
+  input:focus,select:focus{outline:2px solid var(--blue);outline-offset:1px}
+  .field input{border-radius:8px 0 0 8px;flex:1 1 auto;width:0}
+  .field .unit{
+    display:flex;align-items:center;padding:0 10px;background:var(--line);border-radius:0 8px 8px 0;
+    color:var(--muted);font-size:.8rem;white-space:nowrap
+  }
+  .field select.unitsel{flex:none;width:auto;min-width:74px;border-radius:0 8px 8px 0;border-left:none;background:var(--line);font-size:.85rem;padding:0 6px}
+  .solvefor{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .solvefor button{
+    background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:8px;
+    padding:7px 10px;font:inherit;font-size:.85rem;cursor:pointer
+  }
+  .solvefor button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);font-weight:600}
+  .results{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+  .result{background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:10px}
+  .result .k{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .result .v{font-size:1.45rem;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+  .result .v small{font-size:.8rem;color:var(--muted);font-weight:500;margin-left:3px}
+  .result.good{border-left-color:var(--good)}
+  .result.warn{border-left-color:var(--warn)}
+  .result.blue{border-left-color:var(--blue)}
+  .msg{color:var(--muted);font-size:.88rem}
+  .msg.err{color:var(--warn)}
+  details.work{margin-top:12px;font-size:.85rem;color:var(--muted)}
+  details.work summary{cursor:pointer;color:var(--blue)}
+  details.work pre{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:.8rem;background:var(--panel2);padding:10px;border-radius:8px;margin:8px 0 0;color:var(--text)}
+  .diagram{display:flex;justify-content:center;margin-top:12px}
+  .diagram svg{width:220px;height:220px}
+  footer{max-width:760px;margin:0 auto;padding:0 16px 30px;color:var(--muted);font-size:.75rem;line-height:1.5}
+  .convrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+  .btnrow{display:flex;gap:8px;margin-top:10px}
+  .btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;font-size:.85rem;cursor:pointer}
+  @media (min-width:700px){ .diagram svg{width:260px;height:260px} }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="#13263a" stroke="#f2b134" stroke-width="4"/><path d="M32 12 L36 30 L52 34 L36 37 L33 50 L39 54 L32 53 L25 54 L31 50 L28 37 L12 34 L28 30 Z" fill="#e8eef5"/></svg>
+    <h1>E6B Flight Computer</h1>
+    <span id="offline"></span>
+  </div>
+  <nav role="tablist" id="tabs">
+    <button role="tab" data-tool="wind">Wind Triangle</button>
+    <button role="tab" data-tool="findwind">Find Winds</button>
+    <button role="tab" data-tool="xwind">Crosswind</button>
+    <button role="tab" data-tool="tsd">Time·Speed·Dist</button>
+    <button role="tab" data-tool="fuel">Fuel</button>
+    <button role="tab" data-tool="tas">True Airspeed</button>
+    <button role="tab" data-tool="da">Density Alt</button>
+    <button role="tab" data-tool="climb">Climb/Descent</button>
+    <button role="tab" data-tool="cloud">Cloud Base</button>
+    <button role="tab" data-tool="conv">Conversions</button>
+  </nav>
+</header>
+
+<main>
+
+<!-- WIND TRIANGLE -->
+<section class="tool" id="wind">
+  <h2>Wind Triangle — Heading &amp; Groundspeed</h2>
+  <p class="lead">Enter your true course, true airspeed and the forecast wind (direction it blows <em>from</em>, degrees true). Add variation and deviation to get magnetic and compass heading.</p>
+  <div class="card grid">
+    <div><label for="w_tc">True course</label><div class="field"><input id="w_tc" type="number" inputmode="decimal" value="090"><span class="unit">°T</span></div></div>
+    <div><label for="w_tas">True airspeed</label><div class="field"><input id="w_tas" type="number" inputmode="decimal" value="110"><span class="unit">kt</span></div></div>
+    <div><label for="w_wd">Wind direction</label><div class="field"><input id="w_wd" type="number" inputmode="decimal" value="030"><span class="unit">°T</span></div></div>
+    <div><label for="w_ws">Wind speed</label><div class="field"><input id="w_ws" type="number" inputmode="decimal" value="20"><span class="unit">kt</span></div></div>
+    <div><label for="w_var">Variation</label><div class="field"><input id="w_var" type="number" inputmode="decimal" value="5"><select class="unitsel" id="w_varew"><option value="W">°W</option><option value="E">°E</option></select></div></div>
+    <div><label for="w_dev">Deviation (optional)</label><div class="field"><input id="w_dev" type="number" inputmode="decimal" value="0"><span class="unit">± °</span></div></div>
+  </div>
+  <div class="card">
+    <div class="results" id="w_out"></div>
+    <div class="diagram" id="w_diag"></div>
+    <details class="work"><summary>Show the math</summary><pre id="w_work"></pre></details>
+  </div>
+</section>
+
+<!-- FIND WINDS -->
+<section class="tool" id="findwind">
+  <h2>Find Winds Aloft</h2>
+  <p class="lead">Work backward from what you're actually flying: the heading you're holding and the groundspeed you're seeing (from GPS or timed checkpoints).</p>
+  <div class="card grid">
+    <div><label for="f_tc">True course (track)</label><div class="field"><input id="f_tc" type="number" inputmode="decimal" value="090"><span class="unit">°T</span></div></div>
+    <div><label for="f_gs">Groundspeed</label><div class="field"><input id="f_gs" type="number" inputmode="decimal" value="96"><span class="unit">kt</span></div></div>
+    <div><label for="f_th">True heading</label><div class="field"><input id="f_th" type="number" inputmode="decimal" value="081"><span class="unit">°T</span></div></div>
+    <div><label for="f_tas">True airspeed</label><div class="field"><input id="f_tas" type="number" inputmode="decimal" value="110"><span class="unit">kt</span></div></div>
+  </div>
+  <div class="card">
+    <div class="results" id="f_out"></div>
+    <details class="work"><summary>Show the math</summary><pre id="f_work"></pre></details>
+  </div>
+</section>
+
+<!-- CROSSWIND -->
+<section class="tool" id="xwind">
+  <h2>Crosswind &amp; Headwind Components</h2>
+  <p class="lead">Use the runway's magnetic heading with ATIS/tower wind (magnetic). For METAR/TAF wind (true), use the runway's true heading.</p>
+  <div class="card grid">
+    <div><label for="x_rwy">Runway</label><div class="field"><input id="x_rwy" type="number" inputmode="decimal" value="20"><select class="unitsel" id="x_rwymode"><option value="num">rwy #</option><option value="deg">°</option></select></div></div>
+    <div><label for="x_wd">Wind direction</label><div class="field"><input id="x_wd" type="number" inputmode="decimal" value="240"><span class="unit">°</span></div></div>
+    <div><label for="x_ws">Wind speed</label><div class="field"><input id="x_ws" type="number" inputmode="decimal" value="15"><span class="unit">kt</span></div></div>
+    <div><label for="x_gust">Gusts (optional)</label><div class="field"><input id="x_gust" type="number" inputmode="decimal" placeholder="—"><span class="unit">kt</span></div></div>
+    <div><label for="x_max">Max demo crosswind (optional)</label><div class="field"><input id="x_max" type="number" inputmode="decimal" value="15"><span class="unit">kt</span></div></div>
+  </div>
+  <div class="card">
+    <div class="results" id="x_out"></div>
+    <div class="diagram" id="x_diag"></div>
+    <details class="work"><summary>Show the math</summary><pre id="x_work"></pre></details>
+  </div>
+</section>
+
+<!-- TSD -->
+<section class="tool" id="tsd">
+  <h2>Time · Speed · Distance</h2>
+  <p class="lead">Pick what you want to solve for, then fill in the other two. Time can be entered as minutes (e.g. 45) or h:mm (e.g. 1:15).</p>
+  <div class="card">
+    <div class="solvefor" data-group="tsd">
+      <button data-solve="time" aria-pressed="true">Solve time</button>
+      <button data-solve="speed" aria-pressed="false">Solve speed</button>
+      <button data-solve="dist" aria-pressed="false">Solve distance</button>
+    </div>
+    <div class="grid">
+      <div data-in="speed"><label for="t_speed">Groundspeed</label><div class="field"><input id="t_speed" type="number" inputmode="decimal" value="120"><span class="unit">kt</span></div></div>
+      <div data-in="dist"><label for="t_dist">Distance</label><div class="field"><input id="t_dist" type="number" inputmode="decimal" value="85"><span class="unit">NM</span></div></div>
+      <div data-in="time"><label for="t_time">Time</label><div class="field"><input id="t_time" type="text" inputmode="decimal" value="0:45"><span class="unit">h:mm</span></div></div>
+    </div>
+  </div>
+  <div class="card"><div class="results" id="t_out"></div><details class="work"><summary>Show the math</summary><pre id="t_work"></pre></details></div>
+</section>
+
+<!-- FUEL -->
+<section class="tool" id="fuel">
+  <h2>Fuel</h2>
+  <p class="lead">Solve for fuel required, endurance, or burn rate. Weight uses 6.0 lb/gal for avgas, 6.7 lb/gal for Jet A.</p>
+  <div class="card">
+    <div class="solvefor" data-group="fuel">
+      <button data-solve="fuel" aria-pressed="true">Solve fuel</button>
+      <button data-solve="time" aria-pressed="false">Solve endurance</button>
+      <button data-solve="rate" aria-pressed="false">Solve burn rate</button>
+    </div>
+    <div class="grid">
+      <div data-in="rate"><label for="u_rate">Burn rate</label><div class="field"><input id="u_rate" type="number" inputmode="decimal" value="8.5"><span class="unit">gal/hr</span></div></div>
+      <div data-in="time"><label for="u_time">Time</label><div class="field"><input id="u_time" type="text" inputmode="decimal" value="2:30"><span class="unit">h:mm</span></div></div>
+      <div data-in="fuel"><label for="u_fuel">Fuel</label><div class="field"><input id="u_fuel" type="number" inputmode="decimal" value="40"><span class="unit">gal</span></div></div>
+      <div><label for="u_type">Fuel type</label><select id="u_type"><option value="6">Avgas (100LL) 6.0 lb/gal</option><option value="6.7">Jet A 6.7 lb/gal</option></select></div>
+      <div><label for="u_res">Reserve to add (optional)</label><div class="field"><input id="u_res" type="number" inputmode="decimal" value="30"><span class="unit">min</span></div></div>
+    </div>
+  </div>
+  <div class="card"><div class="results" id="u_out"></div><details class="work"><summary>Show the math</summary><pre id="u_work"></pre></details></div>
+</section>
+
+<!-- TAS -->
+<section class="tool" id="tas">
+  <h2>True Airspeed</h2>
+  <p class="lead">Set the altimeter to 29.92 to read pressure altitude, or enter indicated altitude and the altimeter setting. Use calibrated airspeed from your POH airspeed calibration table.</p>
+  <div class="card grid">
+    <div><label for="s_cas">Calibrated airspeed</label><div class="field"><input id="s_cas" type="number" inputmode="decimal" value="120"><span class="unit">kt</span></div></div>
+    <div><label for="s_alt">Indicated altitude</label><div class="field"><input id="s_alt" type="number" inputmode="decimal" value="7500"><span class="unit">ft</span></div></div>
+    <div><label for="s_baro">Altimeter setting</label><div class="field"><input id="s_baro" type="number" inputmode="decimal" step="0.01" value="29.92"><span class="unit">inHg</span></div></div>
+    <div><label for="s_oat">OAT</label><div class="field"><input id="s_oat" type="number" inputmode="decimal" value="0"><select class="unitsel" id="s_oatu"><option value="C">°C</option><option value="F">°F</option></select></div></div>
+  </div>
+  <div class="card"><div class="results" id="s_out"></div><details class="work"><summary>Show the math</summary><pre id="s_work"></pre></details></div>
+</section>
+
+<!-- DENSITY ALTITUDE -->
+<section class="tool" id="da">
+  <h2>Pressure &amp; Density Altitude</h2>
+  <p class="lead">Use field elevation, the current altimeter setting and temperature from the ATIS/AWOS or METAR.</p>
+  <div class="card grid">
+    <div><label for="d_elev">Field elevation</label><div class="field"><input id="d_elev" type="number" inputmode="decimal" value="683"><span class="unit">ft</span></div></div>
+    <div><label for="d_baro">Altimeter setting</label><div class="field"><input id="d_baro" type="number" inputmode="decimal" step="0.01" value="29.85"><span class="unit">inHg</span></div></div>
+    <div><label for="d_oat">Temperature</label><div class="field"><input id="d_oat" type="number" inputmode="decimal" value="32"><select class="unitsel" id="d_oatu"><option value="C">°C</option><option value="F">°F</option></select></div></div>
+  </div>
+  <div class="card"><div class="results" id="d_out"></div><p class="msg" id="d_msg"></p><details class="work"><summary>Show the math</summary><pre id="d_work"></pre></details></div>
+</section>
+
+<!-- CLIMB / DESCENT -->
+<section class="tool" id="climb">
+  <h2>Climb &amp; Descent Planning</h2>
+  <p class="lead">Works out how long and how far a climb or descent takes, and what time you level off. Enter groundspeed directly, or switch to "Use wind" to work groundspeed out from TAS, true course and wind, as written-test problems do.</p>
+  <div class="card">
+    <div class="solvefor" data-group="climb">
+      <button data-solve="gs" aria-pressed="true">Groundspeed known</button>
+      <button data-solve="wind" aria-pressed="false">Use wind</button>
+    </div>
+    <div class="grid">
+      <div><label for="c_from">Starting altitude (field elev. for a takeoff)</label><div class="field"><input id="c_from" type="number" inputmode="decimal" value="2000"><span class="unit">ft</span></div></div>
+      <div><label for="c_to">Target altitude</label><div class="field"><input id="c_to" type="number" inputmode="decimal" value="8000"><span class="unit">ft</span></div></div>
+      <div><label for="c_rate">Rate of climb / descent</label><div class="field"><input id="c_rate" type="number" inputmode="decimal" value="500"><span class="unit">fpm</span></div></div>
+      <div data-mode="gs"><label for="c_gs">Groundspeed</label><div class="field"><input id="c_gs" type="number" inputmode="decimal" value="130"><span class="unit">kt</span></div></div>
+      <div data-mode="wind"><label for="c_tas">True airspeed</label><div class="field"><input id="c_tas" type="number" inputmode="decimal" value="130"><span class="unit">kt</span></div></div>
+      <div data-mode="wind"><label for="c_tc">True course</label><div class="field"><input id="c_tc" type="number" inputmode="decimal" value="155"><span class="unit">°T</span></div></div>
+      <div data-mode="wind"><label for="c_wd">Wind direction</label><div class="field"><input id="c_wd" type="number" inputmode="decimal" value="175"><span class="unit">°T</span></div></div>
+      <div data-mode="wind"><label for="c_ws">Wind speed</label><div class="field"><input id="c_ws" type="number" inputmode="decimal" value="25"><span class="unit">kt</span></div></div>
+      <div><label for="c_start">Start time (optional)</label><div class="field"><input id="c_start" type="text" inputmode="numeric" placeholder="1435" value="1435"><span class="unit">Z / hhmm</span></div></div>
+    </div>
+  </div>
+  <div class="card"><div class="results" id="c_out"></div><details class="work"><summary>Show the math</summary><pre id="c_work"></pre></details></div>
+</section>
+
+<!-- CLOUD BASE -->
+<section class="tool" id="cloud">
+  <h2>Estimated Cloud Base</h2>
+  <p class="lead">Estimates the base of cumuliform cloud from the temperature/dewpoint spread at the surface (about 2.5 °C or 4.4 °F per 1,000 ft).</p>
+  <div class="card grid">
+    <div><label for="b_t">Temperature</label><div class="field"><input id="b_t" type="number" inputmode="decimal" value="24"><select class="unitsel" id="b_u"><option value="C">°C</option><option value="F">°F</option></select></div></div>
+    <div><label for="b_td">Dewpoint</label><div class="field"><input id="b_td" type="number" inputmode="decimal" value="14"><span class="unit" id="b_tdu">°C</span></div></div>
+    <div><label for="b_elev">Field elevation (optional)</label><div class="field"><input id="b_elev" type="number" inputmode="decimal" value="683"><span class="unit">ft</span></div></div>
+  </div>
+  <div class="card"><div class="results" id="b_out"></div><details class="work"><summary>Show the math</summary><pre id="b_work"></pre></details></div>
+</section>
+
+<!-- CONVERSIONS -->
+<section class="tool" id="conv">
+  <h2>Conversions</h2>
+  <p class="lead">Type in any box; the others update.</p>
+  <div class="card" id="conv_cards"></div>
+</section>
+
+</main>
+
+<footer>
+  For training and flight-planning practice. Always cross-check against your POH/AFM, official weather and current charts. Calculations use the ISA standard atmosphere and ignore compressibility (as a manual E6B does).
+</footer>
+
+<script>
+"use strict";
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : NaN; };
+const norm360 = d => { let x = ((d % 360) + 360) % 360; x = Math.round(x); return x === 0 ? 360 : x; };
+const hdg = d => String(norm360(d)).padStart(3, "0");
+const f = (v, dp = 0) => (Number.isFinite(v) && Math.abs(v) < 0.5 * 10 ** -dp && (v = 0), Number.isFinite(v)) ? v.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : "—";
+const cToF = c => c * 9 / 5 + 32, fToC = x => (x - 32) * 5 / 9;
+function parseTime(s) { // returns minutes
+  s = String(s).trim(); if (!s) return NaN;
+  if (s.includes(":")) { const [h, m] = s.split(":"); const H = parseFloat(h || 0), M = parseFloat(m || 0); return (Number.isFinite(H) && Number.isFinite(M)) ? H * 60 + M : NaN; }
+  const v = parseFloat(s); return Number.isFinite(v) ? v : NaN;
+}
+function fmtTime(min) {
+  if (!Number.isFinite(min) || min < 0) return "—";
+  let totalSec = Math.round(min * 60);
+  const h = Math.floor(totalSec / 3600); totalSec -= h * 3600;
+  const m = Math.floor(totalSec / 60), s = totalSec - m * 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+function results(id, items) {
+  $(id).innerHTML = items.map(([k, v, u = "", cls = ""]) =>
+    `<div class="result ${cls}"><div class="k">${k}</div><div class="v">${v}${u ? `<small>${u}</small>` : ""}</div></div>`).join("");
+}
+function err(id, text) { $(id).innerHTML = `<p class="msg err">${text}</p>`; }
+
+/* ---------- atmosphere ---------- */
+// Pressure altitude from indicated altitude + altimeter setting
+const pressureAlt = (alt, baro) => alt + (29.92 - baro) * 1000;
+const isaTempC = pa => 15 - 1.98 * pa / 1000;
+// density ratio sigma from pressure altitude (ft) and OAT (°C), ISA troposphere
+function sigmaFrom(pa, oatC) {
+  const pRatio = Math.pow(1 - 6.8755856e-6 * pa, 5.255876);
+  return pRatio * 288.15 / (oatC + 273.15);
+}
+const densityAltFromSigma = s => 145442.16 * (1 - Math.pow(s, 0.234969));
+
+/* ---------- wind triangle ---------- */
+function windTriangle(tc, tas, wd, ws) {
+  const wa = rad(wd - tc);
+  const x = ws * Math.sin(wa) / tas;
+  if (Math.abs(x) > 1) return null;
+  const wca = Math.asin(x);
+  const gs = tas * Math.cos(wca) - ws * Math.cos(wa);
+  return { wca: deg(wca), th: tc + deg(wca), gs };
+}
+function vecDiagram(el, tc, th, tas, gs, wd, ws) {
+  // Draw air vector (heading/TAS), wind vector, ground vector (track/GS), north-up
+  const S = 260, c = S / 2;
+  const maxv = Math.max(tas, gs, 1);
+  const k = (S * 0.42) / maxv;
+  const pt = (h, v, ox = 0, oy = 0) => [ox + Math.sin(rad(h)) * v * k, oy - Math.cos(rad(h)) * v * k];
+  const o = [c - pt(tc, gs)[0] / 2, c - pt(tc, gs)[1] / 2];
+  const a = pt(th, tas, o[0], o[1]);
+  const g = pt(tc, gs, o[0], o[1]);
+  const arrow = (x1, y1, x2, y2, col, w = 3) => {
+    const ang = Math.atan2(y2 - y1, x2 - x1), L = 10;
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/>
+      <path d="M${x2},${y2} L${x2 - L * Math.cos(ang - 0.4)},${y2 - L * Math.sin(ang - 0.4)} L${x2 - L * Math.cos(ang + 0.4)},${y2 - L * Math.sin(ang + 0.4)} Z" fill="${col}"/>`;
+  };
+  el.innerHTML = `<svg viewBox="0 0 ${S} ${S}" role="img" aria-label="Wind triangle diagram">
+    <circle cx="${c}" cy="${c}" r="${S / 2 - 4}" fill="none" stroke="#2a4562"/>
+    <text x="${c}" y="16" fill="#93a8bf" font-size="12" text-anchor="middle">N</text>
+    ${ws > 0 ? arrow(a[0], a[1], g[0], g[1], "#5aa9e6", 2.5) : ""}
+    ${arrow(o[0], o[1], a[0], a[1], "#f2b134")}
+    ${arrow(o[0], o[1], g[0], g[1], "#4cc38a")}
+    <g font-size="11">
+      <text x="8" y="${S - 40}" fill="#f2b134">— Heading / TAS</text>
+      <text x="8" y="${S - 25}" fill="#4cc38a">— Course / GS</text>
+      <text x="8" y="${S - 10}" fill="#5aa9e6">— Wind</text>
+    </g></svg>`;
+}
+function calcWind() {
+  const tc = num("w_tc"), tas = num("w_tas"), wd = num("w_wd"), ws = num("w_ws");
+  const v = num("w_var") || 0, ew = $("w_varew").value, dev = num("w_dev") || 0;
+  if (![tc, tas, wd, ws].every(Number.isFinite) || tas <= 0) { err("w_out", "Enter true course, TAS and wind."); $("w_diag").innerHTML = ""; return; }
+  const r = windTriangle(tc, tas, wd, ws);
+  if (!r) { err("w_out", "Wind is too strong for this airspeed — the course can't be held."); $("w_diag").innerHTML = ""; return; }
+  const mh = r.th + (ew === "W" ? v : -v);
+  const ch = mh + dev;
+  const side = r.wca > 0.05 ? "R" : r.wca < -0.05 ? "L" : "";
+  results("w_out", [
+    ["Wind correction", `${f(Math.abs(r.wca), 0)}° ${side}`],
+    ["True heading", hdg(r.th), "°T"],
+    ["Magnetic heading", hdg(mh), "°M", "blue"],
+    ["Compass heading", hdg(ch), "°C"],
+    ["Groundspeed", f(r.gs, 0), "kt", "good"],
+    [r.gs >= tas ? "Tailwind gain" : "Headwind loss", f(Math.abs(r.gs - tas), 0), "kt", r.gs >= tas ? "good" : "warn"],
+  ]);
+  vecDiagram($("w_diag"), tc, r.th, tas, r.gs, wd, ws);
+  $("w_work").textContent =
+`Wind angle = WD − TC = ${wd} − ${tc} = ${f(wd - tc, 0)}°
+WCA = asin( WS × sin(wind angle) ÷ TAS )
+    = asin( ${ws} × sin(${f(wd - tc, 0)}°) ÷ ${tas} ) = ${f(r.wca, 1)}°
+TH  = TC + WCA = ${f(r.th, 1)}°  (right correction is +, left is −)
+GS  = TAS × cos(WCA) − WS × cos(wind angle) = ${f(r.gs, 1)} kt
+MH  = TH ${ew === "W" ? "+" : "−"} ${v}° ${ew} variation ("East is least, West is best") = ${hdg(mh)}°
+CH  = MH ${dev >= 0 ? "+" : "−"} ${Math.abs(dev)}° deviation = ${hdg(ch)}°`;
+}
+
+/* ---------- find winds ---------- */
+function calcFindWind() {
+  const tc = num("f_tc"), gs = num("f_gs"), th = num("f_th"), tas = num("f_tas");
+  if (![tc, gs, th, tas].every(Number.isFinite)) { err("f_out", "Fill in all four values."); return; }
+  // north/east components; wind vector (toward) = ground − air
+  const gn = gs * Math.cos(rad(tc)), ge = gs * Math.sin(rad(tc));
+  const an = tas * Math.cos(rad(th)), ae = tas * Math.sin(rad(th));
+  const wn = gn - an, we = ge - ae;
+  const ws = Math.hypot(wn, we);
+  const wfrom = deg(Math.atan2(we, wn)) + 180;
+  results("f_out", [
+    ["Wind from", ws < 0.5 ? "Calm" : hdg(wfrom), ws < 0.5 ? "" : "°T", "blue"],
+    ["Wind speed", f(ws, 0), "kt"],
+    ["Drift / WCA", `${f(Math.abs(th - tc) > 180 ? 360 - Math.abs(th - tc) : Math.abs(th - tc), 0)}°`],
+  ]);
+  $("f_work").textContent =
+`Ground vector (track ${tc}°, ${gs} kt) − Air vector (heading ${th}°, ${tas} kt) = Wind vector
+North: ${f(gn, 1)} − ${f(an, 1)} = ${f(wn, 1)}   East: ${f(ge, 1)} − ${f(ae, 1)} = ${f(we, 1)}
+Speed = √(N² + E²) = ${f(ws, 1)} kt
+Blowing toward ${hdg(wfrom - 180)}°, so wind is FROM ${hdg(wfrom)}°T`;
+}
+
+/* ---------- crosswind ---------- */
+function calcXwind() {
+  let rwy = num("x_rwy"); const wd = num("x_wd"), ws = num("x_ws"), gust = num("x_gust"), maxx = num("x_max");
+  if (![rwy, wd, ws].every(Number.isFinite)) { err("x_out", "Enter runway, wind direction and speed."); $("x_diag").innerHTML = ""; return; }
+  if ($("x_rwymode").value === "num") rwy = rwy * 10;
+  const a = rad(wd - rwy);
+  const comp = spd => ({ hw: spd * Math.cos(a), xw: spd * Math.sin(a) });
+  const s = comp(ws), g = Number.isFinite(gust) ? comp(gust) : null;
+  const xwAbs = Math.abs(g ? g.xw : s.xw);
+  const over = Number.isFinite(maxx) && xwAbs > maxx;
+  const side = Math.abs(s.xw) < 0.5 ? "" : s.xw > 0 ? " from right" : " from left";
+  const items = [
+    [s.hw >= 0 ? "Headwind" : "Tailwind", f(Math.abs(s.hw), 0), "kt", s.hw >= 0 ? "good" : "warn"],
+    ["Crosswind" + side, f(Math.abs(s.xw), 0), "kt", over ? "warn" : "blue"],
+  ];
+  if (g) items.push(["Gust crosswind", f(Math.abs(g.xw), 0), "kt", over ? "warn" : ""], [g.hw >= 0 ? "Gust headwind" : "Gust tailwind", f(Math.abs(g.hw), 0), "kt"]);
+  items.push(["Wind angle", f(Math.abs(((wd - rwy + 540) % 360) - 180), 0), "°"]);
+  results("x_out", items);
+  if (over) $("x_out").insertAdjacentHTML("beforeend", `<p class="msg err" style="grid-column:1/-1">Crosswind exceeds the ${maxx} kt you entered.</p>`);
+  // runway diagram
+  const S = 260, c = S / 2;
+  const wx = c + Math.sin(a) * 95, wy = c - Math.cos(a) * 95;
+  const ang = Math.atan2(c - wy, c - wx), L = 12, ex = c - Math.cos(ang) * 30, ey = c - Math.sin(ang) * 30;
+  $("x_diag").innerHTML = `<svg viewBox="0 0 ${S} ${S}" role="img" aria-label="Runway and wind diagram">
+    <rect x="${c - 18}" y="30" width="36" height="200" rx="3" fill="#2a4562"/>
+    <line x1="${c}" y1="45" x2="${c}" y2="215" stroke="#e8eef5" stroke-dasharray="12 10" stroke-width="2"/>
+    <text x="${c}" y="225" fill="#e8eef5" font-size="13" font-weight="700" text-anchor="middle">${String(Math.round(rwy / 10) || 36).padStart(2, "0")}</text>
+    <line x1="${wx}" y1="${wy}" x2="${ex}" y2="${ey}" stroke="#5aa9e6" stroke-width="3"/>
+    <path d="M${ex},${ey} L${ex - L * Math.cos(ang - 0.45)},${ey - L * Math.sin(ang - 0.45)} L${ex - L * Math.cos(ang + 0.45)},${ey - L * Math.sin(ang + 0.45)} Z" fill="#5aa9e6"/>
+    <text x="${wx}" y="${wy - 6}" fill="#5aa9e6" font-size="12" text-anchor="middle">${hdg(wd)}@${ws}</text>
+    <text x="8" y="16" fill="#93a8bf" font-size="11">Runway-up view (you on final)</text></svg>`;
+  $("x_work").textContent =
+`Runway heading = ${rwy}°   Wind angle = ${wd} − ${rwy} = ${f(wd - rwy, 0)}°
+Headwind  = WS × cos(angle) = ${ws} × ${f(Math.cos(a), 3)} = ${f(s.hw, 1)} kt  (negative = tailwind)
+Crosswind = WS × sin(angle) = ${ws} × ${f(Math.sin(a), 3)} = ${f(s.xw, 1)} kt  (positive = from the right)
+Rule of thumb: 30° ≈ ½ the wind, 45° ≈ ¾, 60°+ ≈ all of it.`;
+}
+
+/* ---------- solve-for groups ---------- */
+const solveState = { tsd: "time", fuel: "fuel", climb: "gs" };
+document.querySelectorAll(".solvefor").forEach(grp => {
+  grp.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const g = grp.dataset.group;
+    solveState[g] = b.dataset.solve;
+    grp.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    applySolveVisibility(g); calcAll();
+  });
+});
+function applySolveVisibility(g) {
+  if (g === "climb") { $("climb").querySelectorAll("[data-mode]").forEach(el => el.style.display = el.dataset.mode === solveState.climb ? "" : "none"); return; }
+  const sec = g === "tsd" ? $("tsd") : $("fuel");
+  sec.querySelectorAll("[data-in]").forEach(el => el.style.display = el.dataset.in === solveState[g] ? "none" : "");
+}
+
+function calcTSD() {
+  const sp = num("t_speed"), d = num("t_dist"), t = parseTime($("t_time").value), mode = solveState.tsd;
+  let S = sp, D = d, T = t;
+  if (mode === "time") { if (!(sp > 0) || !Number.isFinite(d)) return err("t_out", "Enter groundspeed and distance."); T = d / sp * 60; }
+  if (mode === "speed") { if (!(t > 0) || !Number.isFinite(d)) return err("t_out", "Enter distance and time."); S = d / (t / 60); }
+  if (mode === "dist") { if (!Number.isFinite(sp) || !Number.isFinite(t)) return err("t_out", "Enter groundspeed and time."); D = sp * t / 60; }
+  results("t_out", [
+    ["Time", fmtTime(T), T >= 60 ? "h:mm:ss" : "m:ss", mode === "time" ? "good" : ""],
+    ["Groundspeed", f(S, 0), "kt", mode === "speed" ? "good" : ""],
+    ["Distance", f(D, 1), "NM", mode === "dist" ? "good" : ""],
+    ["NM per minute", f(S / 60, 2), "", "blue"],
+    ["Minutes per NM", f(60 / S, 2), "", "blue"],
+  ]);
+  $("t_work").textContent =
+`Time (min) = Distance ÷ GS × 60
+GS (kt)    = Distance ÷ (Time ÷ 60)
+Distance   = GS × Time ÷ 60
+${mode === "time" ? `${d} NM ÷ ${sp} kt × 60 = ${f(T, 1)} min` : mode === "speed" ? `${d} NM ÷ (${f(t, 1)} ÷ 60) = ${f(S, 1)} kt` : `${sp} kt × ${f(t, 1)} ÷ 60 = ${f(D, 1)} NM`}`;
+}
+
+function calcFuel() {
+  const r = num("u_rate"), t = parseTime($("u_time").value), fu = num("u_fuel"), lb = parseFloat($("u_type").value), res = num("u_res") || 0, mode = solveState.fuel;
+  let R = r, T = t, F = fu;
+  if (mode === "fuel") { if (!Number.isFinite(r) || !Number.isFinite(t)) return err("u_out", "Enter burn rate and time."); F = r * t / 60; }
+  if (mode === "time") { if (!(r > 0) || !Number.isFinite(fu)) return err("u_out", "Enter burn rate and fuel."); T = fu / r * 60; }
+  if (mode === "rate") { if (!(t > 0) || !Number.isFinite(fu)) return err("u_out", "Enter fuel and time."); R = fu / (t / 60); }
+  const items = [
+    ["Fuel", f(F, 1), "gal", mode === "fuel" ? "good" : ""],
+    ["Time / endurance", fmtTime(T), T >= 60 ? "h:mm:ss" : "m:ss", mode === "time" ? "good" : ""],
+    ["Burn rate", f(R, 1), "gal/hr", mode === "rate" ? "good" : ""],
+    ["Fuel weight", f(F * lb, 0), "lb", "blue"],
+  ];
+  if (mode === "fuel" && res > 0) {
+    const rf = R * res / 60;
+    items.push([`Reserve (${res} min)`, f(rf, 1), "gal"], ["Total with reserve", f(F + rf, 1), "gal", "good"], ["Total weight", f((F + rf) * lb, 0), "lb"]);
+  }
+  if (mode === "time" && res > 0) items.push([`Endurance less ${res} min reserve`, fmtTime(T - res), "", T - res > 0 ? "" : "warn"]);
+  results("u_out", items);
+  $("u_work").textContent =
+`Fuel (gal)      = Rate × Time(min) ÷ 60
+Endurance (min) = Fuel ÷ Rate × 60
+Rate (gph)      = Fuel ÷ (Time ÷ 60)
+Weight          = gal × ${lb} lb/gal
+VFR reserves (14 CFR 91.151): day 30 min, night 45 min at normal cruise.`;
+}
+
+function getOAT(id, uid) { const v = num(id); return $(uid).value === "F" ? fToC(v) : v; }
+
+function calcTAS() {
+  const cas = num("s_cas"), alt = num("s_alt"), baro = num("s_baro"), oat = getOAT("s_oat", "s_oatu");
+  if (![cas, alt, baro, oat].every(Number.isFinite)) return err("s_out", "Fill in all values.");
+  const pa = pressureAlt(alt, baro), sig = sigmaFrom(pa, oat), tas = cas / Math.sqrt(sig), da = densityAltFromSigma(sig);
+  const isa = isaTempC(pa);
+  results("s_out", [
+    ["True airspeed", f(tas, 0), "kt", "good"],
+    ["TAS gain", "+" + f(tas - cas, 0), "kt"],
+    ["Pressure altitude", f(pa, 0), "ft"],
+    ["Density altitude", f(da, 0), "ft", "blue"],
+    ["ISA deviation", (oat - isa >= 0 ? "+" : "") + f(oat - isa, 0), "°C"],
+    ["TAS (mph)", f(tas * 1.15078, 0), "mph"],
+  ]);
+  $("s_work").textContent =
+`Pressure alt = ${alt} + (29.92 − ${baro}) × 1000 = ${f(pa, 0)} ft
+Pressure ratio δ = (1 − 6.8756e-6 × PA)^5.2559 = ${f(Math.pow(1 - 6.8755856e-6 * pa, 5.255876), 4)}
+Density ratio σ = δ × 288.15 ÷ (${f(oat, 1)} + 273.15) = ${f(sig, 4)}
+TAS = CAS ÷ √σ = ${cas} ÷ ${f(Math.sqrt(sig), 4)} = ${f(tas, 1)} kt
+Rule of thumb: TAS ≈ CAS + 2% per 1,000 ft.`;
+}
+
+function calcDA() {
+  const elev = num("d_elev"), baro = num("d_baro"), oat = getOAT("d_oat", "d_oatu");
+  if (![elev, baro, oat].every(Number.isFinite)) return err("d_out", "Fill in all values.");
+  const pa = pressureAlt(elev, baro), isa = isaTempC(pa), sig = sigmaFrom(pa, oat), da = densityAltFromSigma(sig);
+  const rough = pa + 120 * (oat - isa);
+  const diff = da - elev;
+  results("d_out", [
+    ["Density altitude", f(da, 0), "ft", da > 5000 ? "warn" : "good"],
+    ["Pressure altitude", f(pa, 0), "ft"],
+    ["ISA temp at PA", f(isa, 1), "°C"],
+    ["ISA deviation", (oat - isa >= 0 ? "+" : "") + f(oat - isa, 1), "°C", "blue"],
+    ["Above field elev.", (diff >= 0 ? "+" : "") + f(diff, 0), "ft", diff > 2000 ? "warn" : ""],
+  ]);
+  $("d_msg").textContent = diff > 2000
+    ? "High density altitude: expect longer takeoff roll, reduced climb rate and less engine power. Check your POH performance charts."
+    : "";
+  $("d_work").textContent =
+`Pressure alt = elevation + (29.92 − altimeter) × 1000 = ${elev} + (29.92 − ${baro}) × 1000 = ${f(pa, 0)} ft
+ISA temp      = 15 − 1.98 × (PA ÷ 1000) = ${f(isa, 1)} °C
+Density alt (exact ISA formula) = ${f(da, 0)} ft
+Quick estimate: PA + 120 × (OAT − ISA) = ${f(rough, 0)} ft`;
+}
+
+function parseClock(str) { // "1435" or "14:35" -> minutes after midnight
+  const m = String(str).trim().replace(":", "").replace(/z$/i, "");
+  if (!/^\d{3,4}$/.test(m)) return NaN;
+  const h = +m.slice(0, -2), mm = +m.slice(-2);
+  return h < 24 && mm < 60 ? h * 60 + mm : NaN;
+}
+function fmtClock(min) {
+  let t = ((Math.round(min) % 1440) + 1440) % 1440;
+  return String(Math.floor(t / 60)).padStart(2, "0") + String(t % 60).padStart(2, "0");
+}
+function calcClimb() {
+  const from = num("c_from"), to = num("c_to"), rate = num("c_rate"), useWind = solveState.climb === "wind";
+  if (![from, to, rate].every(Number.isFinite) || rate <= 0) return err("c_out", "Enter both altitudes and a rate above 0.");
+  let gs = num("c_gs"), wt = null, tas, tc, wd, ws;
+  if (useWind) {
+    tas = num("c_tas"); tc = num("c_tc"); wd = num("c_wd"); ws = num("c_ws");
+    if (![tas, tc, wd, ws].every(Number.isFinite) || tas <= 0) return err("c_out", "Enter TAS, true course and wind.");
+    wt = windTriangle(tc, tas, wd, ws);
+    if (!wt) return err("c_out", "Wind is too strong for this airspeed.");
+    gs = wt.gs;
+  }
+  if (!(gs > 0)) return err("c_out", "Enter a groundspeed.");
+  const dh = to - from, min = Math.abs(dh) / rate, dist = gs * min / 60;
+  const grad = dist > 0 ? Math.abs(dh) / dist : 0;
+  const climbing = dh > 0;
+  const start = parseClock($("c_start").value);
+  const items = [
+    [climbing ? "Time to climb" : "Time to descend", fmtTime(min), min >= 60 ? "h:mm:ss" : "m:ss", "good"],
+    [climbing ? "Distance to climb" : "Start descent", f(dist, 1), climbing ? "NM" : "NM before", "good"],
+  ];
+  if (Number.isFinite(start)) items.push(["Level-off time", fmtClock(start + min), "Z", "blue"]);
+  if (wt) items.push(["Climb groundspeed", f(gs, 0), "kt", "blue"], ["True heading", hdg(wt.th), "°T"]);
+  items.push(["Altitude change", (dh >= 0 ? "+" : "") + f(dh, 0), "ft"], ["Gradient", f(grad, 0), "ft/NM"]);
+  if (!climbing) items.push(["VS for 3° path", f(gs * 5.3, 0), "fpm"]);
+  results("c_out", items);
+  $("c_work").textContent =
+(wt ? `1) Groundspeed from the wind triangle (TC ${tc}°, TAS ${tas}, wind ${hdg(wd)}@${ws}):
+   wind angle = ${wd} − ${tc} = ${f(wd - tc, 0)}°
+   WCA = asin(${ws} × sin ${f(wd - tc, 0)}° ÷ ${tas}) = ${f(wt.wca, 1)}°
+   GS  = ${tas} × cos(WCA) − ${ws} × cos ${f(wd - tc, 0)}° = ${f(gs, 1)} kt
+` : "") +
+`${wt ? "2" : "1"}) Time = |${to} − ${from}| ÷ ${rate} fpm = ${f(Math.abs(dh), 0)} ÷ ${rate} = ${f(min, 1)} min
+${wt ? "3" : "2"}) Distance = GS × time ÷ 60 = ${f(gs, 1)} × ${f(min, 1)} ÷ 60 = ${f(dist, 1)} NM` +
+(Number.isFinite(start) ? `
+${wt ? "4" : "3"}) Clock time = ${fmtClock(start)}Z + ${f(min, 0)} min = ${fmtClock(start + min)}Z` : "") +
+`
+Tip: test answers are rounded, so pick the closest choice.`;
+}
+
+function calcCloud() {
+  const u = $("b_u").value; $("b_tdu").textContent = u === "F" ? "°F" : "°C";
+  const t = num("b_t"), td = num("b_td"), elev = num("b_elev");
+  if (![t, td].every(Number.isFinite)) return err("b_out", "Enter temperature and dewpoint.");
+  const spread = t - td;
+  if (spread < 0) return err("b_out", "Dewpoint can't be higher than temperature.");
+  const agl = u === "F" ? spread / 4.4 * 1000 : spread / 2.5 * 1000;
+  const items = [["Cloud base (AGL)", f(agl, 0), "ft", "good"], ["Temp/dew spread", f(spread, 1), u === "F" ? "°F" : "°C"]];
+  if (Number.isFinite(elev)) items.push(["Cloud base (MSL)", f(agl + elev, 0), "ft", "blue"]);
+  if (spread <= (u === "F" ? 5 : 3)) items.push(["Watch for", "Fog / low clouds", "", "warn"]);
+  results("b_out", items);
+  $("b_work").textContent = `Base AGL ≈ spread ÷ ${u === "F" ? "4.4 °F" : "2.5 °C"} × 1000 = ${f(spread, 1)} ÷ ${u === "F" ? "4.4" : "2.5"} × 1000 = ${f(agl, 0)} ft`;
+}
+
+/* ---------- conversions ---------- */
+const CONV = [
+  { title: "Distance", units: [["NM", 1852], ["SM", 1609.344], ["km", 1000], ["ft", 0.3048], ["m", 1]] },
+  { title: "Speed", units: [["kt", 1], ["mph", 0.868976], ["km/h", 0.539957], ["m/s", 1.943844], ["fpm", 0.00987473]] },
+  { title: "Altitude / length", units: [["ft", 0.3048], ["m", 1]] },
+  { title: "Volume", units: [["US gal", 3.785411784], ["L", 1], ["Imp gal", 4.54609], ["qt", 0.946352946]] },
+  { title: "Weight", units: [["lb", 0.45359237], ["kg", 1]] },
+  { title: "Pressure", units: [["inHg", 33.8638866667], ["hPa / mb", 1]] },
+  { title: "Temperature", temp: true, units: [["°C"], ["°F"], ["K"]] },
+  { title: "Fuel (volume → weight)", fuel: true },
+];
+function buildConv() {
+  const wrap = $("conv_cards");
+  wrap.innerHTML = CONV.map((c, i) => {
+    if (c.fuel) return `<h2 style="margin-top:14px">${c.title}</h2><div class="grid">
+      <div><label>Gallons</label><div class="field"><input data-fuel="gal" type="number" inputmode="decimal" value="10"><span class="unit">gal</span></div></div>
+      <div><label>Avgas</label><div class="field"><input data-fuel="avgas" type="number" inputmode="decimal"><span class="unit">lb</span></div></div>
+      <div><label>Jet A</label><div class="field"><input data-fuel="jeta" type="number" inputmode="decimal"><span class="unit">lb</span></div></div></div>`;
+    return `<h2 style="margin-top:${i ? 14 : 0}px">${c.title}</h2><div class="grid">` +
+      c.units.map((u, j) => `<div><label>${u[0]}</label><div class="field"><input data-c="${i}" data-u="${j}" type="number" inputmode="decimal"><span class="unit">${u[0]}</span></div></div>`).join("") + "</div>";
+  }).join("");
+  const round = v => Math.abs(v) >= 100 ? v.toFixed(1).replace(/\.0$/, "") : String(+v.toPrecision(5));
+  wrap.addEventListener("input", e => {
+    const el = e.target;
+    if (el.dataset.fuel) {
+      const v = parseFloat(el.value); const set = (k, x) => { const t = wrap.querySelector(`[data-fuel="${k}"]`); if (t !== el) t.value = Number.isFinite(x) ? round(x) : ""; };
+      const gal = el.dataset.fuel === "gal" ? v : el.dataset.fuel === "avgas" ? v / 6 : v / 6.7;
+      set("gal", gal); set("avgas", gal * 6); set("jeta", gal * 6.7); return;
+    }
+    if (el.dataset.c === undefined) return;
+    const c = CONV[+el.dataset.c], v = parseFloat(el.value);
+    const inputs = wrap.querySelectorAll(`[data-c="${el.dataset.c}"]`);
+    if (c.temp) {
+      const src = c.units[+el.dataset.u][0];
+      const C = src === "°C" ? v : src === "°F" ? fToC(v) : v - 273.15;
+      const vals = [C, cToF(C), C + 273.15];
+      inputs.forEach((t, j) => { if (t !== el) t.value = Number.isFinite(v) ? round(vals[j]) : ""; });
+      return;
+    }
+    const base = v * c.units[+el.dataset.u][1];
+    inputs.forEach((t, j) => { if (t !== el) t.value = Number.isFinite(v) ? round(base / c.units[j][1]) : ""; });
+  });
+  // seed defaults
+  const seed = (ci, ui, val) => { const t = wrap.querySelector(`[data-c="${ci}"][data-u="${ui}"]`); t.value = val; t.dispatchEvent(new Event("input", { bubbles: true })); };
+  seed(0, 0, 1); seed(1, 0, 100); seed(2, 0, 1000); seed(3, 0, 1); seed(4, 0, 1); seed(5, 0, 29.92); seed(6, 0, 15);
+  wrap.querySelector('[data-fuel="gal"]').dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+/* ---------- wiring ---------- */
+const CALCS = { wind: calcWind, findwind: calcFindWind, xwind: calcXwind, tsd: calcTSD, fuel: calcFuel, tas: calcTAS, da: calcDA, climb: calcClimb, cloud: calcCloud };
+function calcAll() { Object.values(CALCS).forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
+
+const STORE = "e6b-inputs-v2";
+function saveInputs() {
+  try {
+    const data = {};
+    document.querySelectorAll("main section.tool:not(#conv) input, main section.tool:not(#conv) select").forEach(el => data[el.id] = el.value);
+    data.__solve = solveState;
+    localStorage.setItem(STORE, JSON.stringify(data));
+  } catch (_) {}
+}
+function loadInputs() {
+  try {
+    const data = JSON.parse(localStorage.getItem(STORE) || "null"); if (!data) return;
+    Object.entries(data).forEach(([id, v]) => { const el = $(id); if (el) el.value = v; });
+    if (data.__solve) Object.assign(solveState, data.__solve);
+    document.querySelectorAll(".solvefor").forEach(grp => grp.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.solve === solveState[grp.dataset.group])));
+  } catch (_) {}
+}
+
+function showTab(name) {
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tool === name));
+  document.querySelectorAll("section.tool").forEach(s => s.classList.toggle("active", s.id === name));
+  try { localStorage.setItem("e6b-tab", name); } catch (_) {}
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+}
+$("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { showTab(b.dataset.tool); b.scrollIntoView({ inline: "nearest", block: "nearest" }); } });
+document.querySelector("main").addEventListener("input", e => { if (!e.target.closest("#conv")) { calcAll(); saveInputs(); } });
+document.querySelector("main").addEventListener("change", e => { if (!e.target.closest("#conv")) { calcAll(); saveInputs(); } });
+
+loadInputs();
+applySolveVisibility("tsd"); applySolveVisibility("fuel"); applySolveVisibility("climb");
+buildConv();
+calcAll();
+let start = (location.hash || "").slice(1);
+if (!document.getElementById(start)) { try { start = localStorage.getItem("e6b-tab") || "wind"; } catch (_) { start = "wind"; } }
+if (!document.getElementById(start)) start = "wind";
+showTab(start);
+
+/* ---------- offline / install ---------- */
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+const setOnline = () => $("offline").textContent = navigator.onLine ? "" : "Offline";
+addEventListener("online", setOnline); addEventListener("offline", setOnline); setOnline();
+</script>
+</body>
+</html>

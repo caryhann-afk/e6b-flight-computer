@@ -527,6 +527,7 @@ document.querySelectorAll(".solvefor").forEach(grp => {
   grp.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     const g = grp.dataset.group;
+    grp.closest("section.tool").querySelectorAll("input").forEach(i => i.dataset.wasRO = i.readOnly ? "1" : "0");
     solveState[g] = b.dataset.solve;
     grp.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
     applySolveVisibility(g); onUserInput(grp);
@@ -897,7 +898,9 @@ const PUBLISH = [
   ["wind", () => OUT.wind && (OUT.wind.gs !== undefined ? { gs: +OUT.wind.gs.toFixed(1), th: hdg(OUT.wind.th) } : { tas: +OUT.wind.tas.toFixed(1), th: hdg(OUT.wind.th) })],
 ];
 const secOf = id => (typeof id === "string" ? $(id) : id).closest("section.tool").id;
+const LAST = {}; // newest value seen for each linked box group
 function setLinked(key, val, origin, src, dirty) {
+  LAST[key] = val;
   (LINKS[key] || []).forEach(id => {
     const el = $(id);
     if (id === src || el.readOnly || secOf(id) === origin) return;
@@ -909,6 +912,14 @@ function setLinked(key, val, origin, src, dirty) {
 function onUserInput(el) {
   const origin = secOf(el), dirty = new Set([origin]);
   if (KEY_OF[el.id]) setLinked(KEY_OF[el.id], el.value, origin, el.id, dirty);
+  else if (el.classList && el.classList.contains("solvefor")) {
+    // a mode switch made an answer box typeable again: bring in the newest value from the other tabs
+    el.closest("section.tool").querySelectorAll("input").forEach(inp => {
+      if (inp.dataset.wasRO === "1" && !inp.readOnly && KEY_OF[inp.id] && LAST[KEY_OF[inp.id]] !== undefined && inp.value !== String(LAST[KEY_OF[inp.id]])) {
+        inp.value = LAST[KEY_OF[inp.id]]; inp.classList.remove("flash"); void inp.offsetWidth; inp.classList.add("flash");
+      }
+    });
+  }
   calcAll();
   for (const [sec, get] of [...PUBLISH, ...PUBLISH]) { // two passes so answers can flow on
     if (!dirty.has(sec)) continue;
